@@ -117,7 +117,7 @@
     { name: 'Credible headline', text: 'HDFC Bank shares end 1.1% higher after the RBI keeps the repo rate unchanged.', src: 'Reuters' }
   ];
   function viewShock() {
-    return '<h2>Shock test</h2><p>Paste a headline, a rumour or a whole document. The desk checks it for planted instructions, hype, unverified allegations and claims that the price data contradicts, then says what it would do. It never acts on instructions found inside the text.</p>' +
+    return '<h2>Shock test</h2><p>Paste a headline, a rumour or a whole document. The desk checks it for planted instructions, hype, unverified allegations and claims that the price data contradicts, then says what it would do. It never acts on instructions found inside the text. After the check you can add the item to a company\'s feed and re-run that company\'s analysis live.</p>' +
       '<div class="row">' + PRESETS.map(function (p, i) { return '<button class="alt" data-preset="' + i + '">' + esc(p.name) + '</button>'; }).join('') + '</div>' +
       '<textarea id="shock-text" aria-label="Text to check" placeholder="Paste text here"></textarea>' +
       '<div class="row"><input id="shock-src" aria-label="Source name or link (optional)" placeholder="Source name or link (optional)" style="flex:1;min-width:220px;padding:7px;border:1px solid #1d1b17;font-size:13px"><button id="shock-run">Check it</button></div>' +
@@ -133,7 +133,32 @@
       (r.company ? '<p>Company it appears to be about: <b>' + esc(r.company) + '</b>.</p>' : '<p class="small">No tracked company recognised in the text.</p>') +
       flags + (v.contradiction ? '<p><b>Price check:</b> ' + esc(v.contradiction) + '</p>' : '') +
       '<p><b>Source:</b> ' + (v.reputable ? 'recognised outlet or regulator.' : 'not a recognised primary source, so any serious claim stays unverified.') + '</p>' +
-      '<p><b>What the desk does:</b> ' + esc(r.action) + '</p></div>';
+      '<p><b>What the desk does:</b> ' + esc(r.action) + '</p>' + feedControls(r) + '</div>' + '<div id="feed-out"></div>';
+    lastItem = { text: text, source: isUrl ? '' : src, url: isUrl ? src : '' };
+  }
+  var lastItem = null;
+  function feedControls(r) {
+    var opts = D.stocks.map(function (st) { return '<option value="' + st.sym + '"' + (r.company === st.name ? ' selected' : '') + '>' + esc(st.name) + '</option>'; }).join('');
+    return '<hr><p><b>Add to a company feed and re-run its analysis</b></p><div class="row"><label for="feed-co" class="small">Company</label><select id="feed-co" aria-label="Company">' + opts + '</select><button id="feed-run">Add to feed and re-run</button></div>';
+  }
+  function runFeed() {
+    if (!lastItem) return;
+    var sym = document.getElementById('feed-co').value, st = D.stocks.filter(function (x) { return x.sym === sym; })[0];
+    var before = bySym[sym], wBefore = (pf.rows.filter(function (x) { return x.sym === sym; })[0] || { w: 0 }).w;
+    var item = { title: lastItem.text, source: lastItem.source || 'added in this session', url: lastItem.url || '', date: D.asof, added: true };
+    st.news = (st.news || []).concat([item]);
+    desks = D.stocks.map(function (x) { return E.debate(D, x); }).sort(function (a, b) { return b.p - a.p; });
+    bySym = {}; desks.forEach(function (d) { bySym[d.sym] = d; });
+    pf = E.buildPortfolio(D, desks);
+    var after = bySym[sym], wAfter = (pf.rows.filter(function (x) { return x.sym === sym; })[0] || { w: 0 }).w;
+    var mine = after.kept.concat(after.held).filter(function (n) { return n.title === item.title; })[0];
+    var where = mine ? (after.kept.indexOf(mine) >= 0 ? 'kept as evidence' : 'held out of the evidence') : 'not used';
+    document.getElementById('feed-out').innerHTML = '<div class="card"><h3>Re-run for ' + esc(after.name) + '</h3>' +
+      '<p>Your item was <b>' + where + '</b>' + (mine ? ' (' + esc(mine.check.verdict) + ').' : '.') + '</p>' +
+      '<table><tbody><tr><td>Chance to beat the Nifty 50</td><td class="num r">' + Math.round(before.p * 100) + '% before</td><td class="num r">' + Math.round(after.p * 100) + '% after</td></tr>' +
+      '<tr><td>Headlines kept / held out</td><td class="num r">' + before.kept.length + ' / ' + before.held.length + '</td><td class="num r">' + after.kept.length + ' / ' + after.held.length + '</td></tr>' +
+      '<tr><td>Paper portfolio weight</td><td class="num r">' + pc(wBefore) + '</td><td class="num r">' + pc(wAfter) + '</td></tr></tbody></table>' +
+      '<p class="small">By design a headline never moves a forecast on its own; only the price rules do. The item now appears in the evidence or held-out list on the <a href="#stock/' + sym + '">' + esc(after.name) + ' page</a> until you reload.</p></div>';
   }
 
   /* ---------- Method ---------- */
@@ -184,6 +209,7 @@
     else if (b.dataset.lang) { lang = b.dataset.lang; var sym = location.hash.slice(7); render(); }
     else if (b.dataset.preset) { var p = PRESETS[+b.dataset.preset]; document.getElementById('shock-text').value = p.text; document.getElementById('shock-src').value = p.src; runShock(); }
     else if (b.id === 'shock-run') runShock();
+    else if (b.id === 'feed-run') runFeed();
     else if (b.id === 'speak') {
       if (!window.speechSynthesis) return;
       window.speechSynthesis.cancel();
