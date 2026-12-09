@@ -191,6 +191,54 @@
     return { facts: f, kept: kept, held: held, sig: s };
   }
 
+  /* ---------- Macro events: the one way a forecast can move besides price ---------- */
+  var MACRO_CAP = 3; // percentage points, summed over all events, per company
+  var HOSTS = {
+    rbi: /(^|\.)rbi\.org\.in$/i,
+    market: /(^|\.)(finance\.yahoo\.com|rbi\.org\.in)$/i,
+    budget: /(^|\.)(indiabudget\.gov\.in|incometaxindia\.gov\.in|incometax\.gov\.in|cbic\.gov\.in|finmin\.nic\.in)$/i
+  };
+  var MACRO_EVENTS = {
+    repo: { label: 'RBI repo rate change', unit: 'basis points (a cut is negative)', hosts: 'rbi', lo: 1, hi: 200,
+      rule: 'Banks and financials move 1 point per 25 bp, up for a cut and down for a rise.',
+      pts: function (v, st) { return st.sector === 'Banks' || st.sector === 'Financials' ? -v / 25 : 0; } },
+    usdinr: { label: 'USD/INR one-day move', unit: 'percent (a weaker rupee is positive)', hosts: 'market', lo: 1, hi: 10,
+      rule: 'TCS and Infosys move 1 point per 1% of rupee weakness.',
+      pts: function (v, st) { return st.sym === 'TCS' || st.sym === 'INFY' ? v : 0; } },
+    brent: { label: 'Brent crude one-day move', unit: 'percent (a rise is positive)', hosts: 'market', lo: 3, hi: 25,
+      rule: 'ONGC moves up and Asian Paints down, 0.5 point per 1% of crude move.',
+      pts: function (v, st) { return st.sym === 'ONGC' ? v * 0.5 : st.sym === 'ASIANPAINT' ? -v * 0.5 : 0; } },
+    budget: { label: 'Union Budget tax or duty change', unit: 'percentage points of tax or duty on the chosen sector (a cut is negative)', hosts: 'budget', lo: 0.5, hi: 20, needsSector: true,
+      rule: 'The chosen sector moves 0.5 point per percentage point, up for a cut and down for a rise.',
+      pts: function (v, st, sector) { return st.sector === sector ? -v * 0.5 : 0; } }
+  };
+  /* ev: {type, value, source, sector}. Only a type from the list above, a plain number and an allowed source link count. Free text never gets here. */
+  function macroCheck(data, ev) {
+    var def = ev && MACRO_EVENTS.hasOwnProperty(ev.type) ? MACRO_EVENTS[ev.type] : null;
+    if (!def) return { ok: false, reason: 'Not an event on the fixed list.' };
+    var raw = typeof ev.value === 'number' ? String(ev.value) : String(ev.value == null ? '' : ev.value).trim();
+    if (!/^[+-]?\d+(\.\d+)?$/.test(raw)) return { ok: false, reason: 'No number, no move. The value must be a plain number in ' + def.unit + '.' };
+    var v = parseFloat(raw);
+    if (!(Math.abs(v) >= def.lo && Math.abs(v) <= def.hi)) return { ok: false, reason: 'No move. For this event the size must be between ' + def.lo + ' and ' + def.hi + ' (absolute).' };
+    var host = '', u;
+    try { u = new URL(String(ev.source || '').trim()); if (u.protocol === 'https:' || u.protocol === 'http:') host = u.hostname.replace(/^www\./, ''); } catch (err) { host = ''; }
+    if (!host || !HOSTS[def.hosts].test(host)) return { ok: false, reason: 'No move. The source must be a link on an official site for this event (' + (def.hosts === 'rbi' ? 'rbi.org.in' : def.hosts === 'market' ? 'finance.yahoo.com or rbi.org.in' : 'indiabudget.gov.in, incometaxindia.gov.in, cbic.gov.in or finmin.nic.in') + ').' };
+    var sector = null;
+    if (def.needsSector) {
+      sector = ev.sector;
+      if (!data.stocks.some(function (s) { return s.sector === sector; })) return { ok: false, reason: 'No move. Pick a sector from the list.' };
+    }
+    return { ok: true, event: { type: ev.type, label: def.label, value: v, unit: def.unit, source: u.href, host: host, sector: sector } };
+  }
+  function macroFor(st, events) {
+    var total = 0, lines = [];
+    (events || []).forEach(function (ev) {
+      var p = MACRO_EVENTS[ev.type].pts(ev.value, st, ev.sector);
+      if (p) { lines.push({ label: ev.label, value: ev.value, unit: ev.unit, host: ev.host, pts: p }); total += p; }
+    });
+    return { pts: clamp(total, -MACRO_CAP, MACRO_CAP), lines: lines };
+  }
+
   /* ---------- Debate and Judge ---------- */
   function lean(x) { return x > 0.15 ? 'for' : x < -0.15 ? 'against' : 'neutral'; }
   function debate(data, st, t) {
@@ -212,11 +260,14 @@
     ];
     var cal = data._cal || (data._cal = calibrate(data));
     var x = priceScore(s, cal.w);
-    var p = clamp(sigmoid(cal.k * x + cal.c) + valTilt * 0.05, 0.40, 0.60);
+    var p0 = clamp(sigmoid(cal.k * x + cal.c) + valTilt * 0.05, 0.40, 0.60);
+    var mac = t == null ? macroFor(st, data._macro) : { pts: 0, lines: [] };
+    var p = clamp(p0 + mac.pts / 100, 0.40, 0.60);
+    mac.applied = (p - p0) * 100;
     var asOfIdx = t == null ? data.dates.length - 1 : t;
     return {
       sym: st.sym, name: st.name, sector: st.sector, t: asOfIdx, asof: data.dates[asOfIdx],
-      score: x, p: p, direction: p >= 0.5 ? 'beat' : 'lag', turns: turns,
+      score: x, p: p, p0: p0, macro: mac, direction: p >= 0.5 ? 'beat' : 'lag', turns: turns,
       facts: r.facts, kept: r.kept, held: r.held, sig: s,
       horizon: HORIZON
     };
@@ -318,12 +369,13 @@
     if (v.verdict === 'reject') action = 'Do nothing. The text is not used. If it came inside a document, the rest of that document is treated as untrusted too.';
     else if (v.verdict === 'verify') action = 'Hold all forecasts' + (st ? ' on ' + st.name : '') + ' at their current values. Look for the same claim in an NSE or BSE announcement or a regulator order. Update only if one confirms it.';
     else if (v.verdict === 'ignore') action = 'Skip it. It has no news content to cite.';
-    else action = 'Use it as one cited fact. Forecasts move only through the price rules, not through the headline itself.';
+    else action = 'Use it as one cited fact. The headline itself does not move any forecast.';
     return { company: st ? st.name : null, check: v, action: action, verdictText: VERDICT_TEXT[v.verdict] };
   }
 
   var api = {
     HORIZON: HORIZON, LIMITS: LIMITS, signals: signals, priceScore: priceScore, calibrate: calibrate,
+    MACRO_EVENTS: MACRO_EVENTS, MACRO_CAP: MACRO_CAP, macroCheck: macroCheck,
     shield: shield, shockCheck: shockCheck, researcher: researcher, debate: debate, thesis: thesis,
     buildPortfolio: buildPortfolio, stressTest: stressTest, explain: explain, VERDICT_TEXT: VERDICT_TEXT,
     util: { sma: sma, ret: ret, std: std, sigmoid: sigmoid, pct: pct }
