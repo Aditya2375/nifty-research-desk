@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Desk: Indian large caps, forecasts with sources</title>
+<meta name="description" content="A rule-based research desk for 20 Nifty stocks. Cited facts, a four-view debate, calibrated forecasts, a paper portfolio with hard limits, and a manipulation filter. Education only.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="notice" role="note">Education only, not investment advice. Paper trades only. No returns are promised and shares can lose value.</div>
+<header class="top">
+  <div class="wrap">
+    <h1>Research Desk</h1>
+    <p class="sub">Twenty large Indian companies. Every claim links to its source. Forecasts say how unsure they are.</p>
+    <p class="meta" id="meta"></p>
+    <nav id="nav" aria-label="Sections">
+      <a href="#desk" data-tab="desk">Desk</a>
+      <a href="#portfolio" data-tab="portfolio">Paper portfolio</a>
+      <a href="#shock" data-tab="shock">Shock test</a>
+      <a href="#method" data-tab="method">Method and backtest</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="main"></main>
+<footer class="wrap foot">
+  <p>Data: prices and statistics from Yahoo Finance via yfinance, headlines from Google News RSS. Snapshot refreshed by <code>fetch_data.py</code>. Source code and licence (MIT) in the repository.</p>
+</footer>
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
