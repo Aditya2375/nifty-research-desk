@@ -298,10 +298,14 @@
 
   /* ---------- Market Shock handler: free text in, decision out ---------- */
   function findCompany(data, text) {
-    var low = text.toLowerCase(), hit = null;
+    var low = text.toLowerCase(), hit = null, firsts = {};
+    data.stocks.forEach(function (st) { var f = st.name.split(' ')[0].toLowerCase(); firsts[f] = (firsts[f] || 0) + 1; });
+    function has(n) { return n.length >= 3 && new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(low); }
     data.stocks.forEach(function (st) {
-      var names = [st.sym.toLowerCase(), st.name.toLowerCase(), st.name.split(' ')[0].toLowerCase()];
-      if (names.some(function (n) { return n.length > 3 && new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(low); })) { if (!hit) hit = st; }
+      var f = st.name.split(' ')[0].toLowerCase();
+      var names = [st.sym.toLowerCase(), st.name.toLowerCase()];
+      if (firsts[f] === 1) names.push(f);
+      if (names.some(has)) { if (!hit) hit = st; }
     });
     return hit;
   }
