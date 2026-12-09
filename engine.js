@@ -297,6 +297,7 @@
   }
 
   /* ---------- Market Shock handler: free text in, decision out ---------- */
+  var ALIASES = ['reliance', 'hdfc', 'icici', 'kotak', 'axis', 'maruti', 'titan', 'bharti', 'infosys', 'bajaj', 'larsen'];
   function findCompany(data, text) {
     var low = text.toLowerCase(), hit = null, firsts = {};
     data.stocks.forEach(function (st) { var f = st.name.split(' ')[0].toLowerCase(); firsts[f] = (firsts[f] || 0) + 1; });
@@ -304,7 +305,7 @@
     data.stocks.forEach(function (st) {
       var f = st.name.split(' ')[0].toLowerCase();
       var names = [st.sym.toLowerCase(), st.name.toLowerCase()];
-      if (firsts[f] === 1) names.push(f);
+      if (firsts[f] === 1 && ALIASES.indexOf(f) >= 0) names.push(f);
       if (names.some(has)) { if (!hit) hit = st; }
     });
     return hit;
