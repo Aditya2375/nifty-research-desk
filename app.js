@@ -69,6 +69,7 @@
     return '<button class="back" data-go="desk">Back to the desk</button>' +
       '<h2>' + esc(d.name) + ' <span class="small">' + d.sym + ', ' + esc(d.sector) + '</span></h2>' +
       '<p class="thesis">' + esc(E.thesis(d)) + '</p>' +
+      (d.macro && d.macro.lines.length ? '<p class="small"><b>Macro adjustment:</b> ' + (d.p0 * 100).toFixed(1) + '% before, ' + (d.macro.applied >= 0 ? '+' : '') + d.macro.applied.toFixed(1) + ' points (' + d.macro.lines.map(function (l) { return esc(l.label) + ' ' + l.value; }).join(', ') + '), ' + (d.p * 100).toFixed(1) + '% after.</p>' : '') +
       '<div class="kpis"><div class="kpi"><b class="num">' + st.close[st.close.length - 1].toFixed(2) + '</b><span>close, ' + esc(D.asof) + '</span></div>' +
       '<div class="kpi"><b class="' + cls(d.sig.rel3) + '">' + sgn(d.sig.rel3) + '</b><span>3 months vs Nifty</span></div>' +
       '<div class="kpi"><b>' + pc(d.sig.vol, 0) + '</b><span>volatility, annualised</span></div>' +
@@ -121,7 +122,41 @@
       '<div class="row">' + PRESETS.map(function (p, i) { return '<button class="alt" data-preset="' + i + '">' + esc(p.name) + '</button>'; }).join('') + '</div>' +
       '<textarea id="shock-text" aria-label="Text to check" placeholder="Paste text here"></textarea>' +
       '<div class="row"><input id="shock-src" aria-label="Source name or link (optional)" placeholder="Source name or link (optional)" style="flex:1;min-width:220px;padding:7px;border:1px solid #1d1b17;font-size:13px"><button id="shock-run">Check it</button></div>' +
-      '<div id="shock-out"></div>';
+      '<div id="shock-out"></div>' + macroForm();
+  }
+  function macroForm() {
+    var types = Object.keys(E.MACRO_EVENTS), secs = [];
+    D.stocks.forEach(function (s) { if (secs.indexOf(s.sector) < 0) secs.push(s.sector); });
+    return '<h2>Macro events</h2><p>The one exception to "price rules only". Pick an event from the fixed list, enter its size as a number and link the official source. Typed or pasted text cannot start an event. Each event can shift a forecast by at most ' + E.MACRO_CAP + ' percentage points, and the shift is shown on its own line.</p>' +
+      '<div class="row"><label for="mac-type" class="small">Event</label><select id="mac-type" aria-label="Macro event">' + types.map(function (k) { return '<option value="' + k + '">' + esc(E.MACRO_EVENTS[k].label) + '</option>'; }).join('') + '</select>' +
+      '<label for="mac-sector" class="small">Sector (Budget only)</label><select id="mac-sector" aria-label="Sector for a Budget change">' + secs.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="row"><input id="mac-val" aria-label="Size as a number" placeholder="Size as a number, e.g. -25" style="width:200px;padding:7px;border:1px solid #1d1b17;font-size:13px">' +
+      '<input id="mac-src" aria-label="Official source link" placeholder="Official source link (https://...)" style="flex:1;min-width:220px;padding:7px;border:1px solid #1d1b17;font-size:13px"></div>' +
+      '<div class="row"><button id="mac-run">Apply event and re-run</button><button class="alt" id="mac-clear">Clear macro events</button></div>' +
+      '<div id="mac-out"></div>';
+  }
+  function recompute() {
+    desks = D.stocks.map(function (x) { return E.debate(D, x); }).sort(function (a, b) { return b.p - a.p; });
+    bySym = {}; desks.forEach(function (d) { bySym[d.sym] = d; });
+    pf = E.buildPortfolio(D, desks);
+  }
+  function macroTable() {
+    var ev = D._macro || [];
+    if (!ev.length) return '<div class="card"><p>No macro event is active. Forecasts come from the price rules only.</p></div>';
+    var rows = desks.filter(function (d) { return d.macro.lines.length; }).map(function (d) {
+      return '<tr><td>' + esc(d.name) + '</td><td class="num r">' + (d.p0 * 100).toFixed(1) + '% before</td><td class="num r">' + (d.macro.applied >= 0 ? '+' : '') + d.macro.applied.toFixed(1) + ' points<br><span class="small">' + d.macro.lines.map(function (l) { return esc(l.label) + ' ' + l.value; }).join(', ') + '</span></td><td class="num r">' + (d.p * 100).toFixed(1) + '% after</td></tr>';
+    }).join('');
+    return '<div class="card"><h3>Active events</h3><ul>' + ev.map(function (x) { return '<li>' + esc(x.label) + ': ' + x.value + (x.sector ? ' in ' + esc(x.sector) : '') + ', source <a href="' + esc(x.source) + '" rel="noopener" target="_blank">' + esc(x.host) + '</a></li>'; }).join('') + '</ul>' +
+      '<table><thead><tr><th>Company</th><th class="r">Chance to beat Nifty 50</th><th class="r">Macro adjustment</th><th class="r">Result</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<p class="small">Cap: ' + E.MACRO_CAP + ' points per company, and forecasts stay between 40% and 60%. These adjustments last until you reload the page.</p></div>';
+  }
+  function runMacro() {
+    var type = document.getElementById('mac-type').value, out = document.getElementById('mac-out');
+    var r = E.macroCheck(D, { type: type, value: document.getElementById('mac-val').value, source: document.getElementById('mac-src').value, sector: document.getElementById('mac-sector').value });
+    if (!r.ok) { out.innerHTML = '<div class="card"><h3><span class="tag reject">no move</span> ' + esc(r.reason) + '</h3></div>' + macroTable(); return; }
+    D._macro = (D._macro || []).filter(function (x) { return x.type !== r.event.type; }).concat([r.event]);
+    recompute();
+    out.innerHTML = macroTable();
   }
   function runShock() {
     var text = document.getElementById('shock-text').value.trim(), src = document.getElementById('shock-src').value.trim();
@@ -158,7 +193,7 @@
       '<table><tbody><tr><td>Chance to beat the Nifty 50</td><td class="num r">' + Math.round(before.p * 100) + '% before</td><td class="num r">' + Math.round(after.p * 100) + '% after</td></tr>' +
       '<tr><td>Headlines kept / held out</td><td class="num r">' + before.kept.length + ' / ' + before.held.length + '</td><td class="num r">' + after.kept.length + ' / ' + after.held.length + '</td></tr>' +
       '<tr><td>Paper portfolio weight</td><td class="num r">' + pc(wBefore) + '</td><td class="num r">' + pc(wAfter) + '</td></tr></tbody></table>' +
-      '<p class="small">By design a headline never moves a forecast on its own; only the price rules do. The item now appears in the evidence or held-out list on the <a href="#stock/' + sym + '">' + esc(after.name) + ' page</a> until you reload.</p></div>';
+      '<p class="small">By design a headline never moves a forecast. Only the price rules do, plus the macro events entered with a number and a source on this page. The item now appears in the evidence or held-out list on the <a href="#stock/' + sym + '">' + esc(after.name) + ' page</a> until you reload.</p></div>';
   }
 
   /* ---------- Method ---------- */
@@ -171,6 +206,7 @@
       '<li><b>Researcher.</b> Pulls two years of daily prices for 20 Nifty 50 companies and the index, plus trailing statistics and recent headlines. Each fact gets an ID, a source link, a date and the exact passage or numbers behind it.</li>' +
       '<li><b>Shield.</b> Screens every headline before it can count as evidence. It looks for instructions aimed at a reader, hype, tip-channel language, serious allegations from unrecognised sources, and percentage moves the prices contradict. Price pages with no news in them are set aside.</li>' +
       '<li><b>Momentum, Reversion, Risk, Value.</b> Four views argue from the cited facts. They are plain rules, so every number can be traced.</li>' +
+      '<li><b>Macro events.</b> Forecasts move through the price rules only. The one exception is a short list of macro events (an RBI rate change, a large one-day move in USD/INR or Brent crude, a Union Budget tax or duty change). Each event has a numeric value and a source, is mapped to the specific companies whose price inputs it affects, and can shift a forecast by at most 3 percentage points. The shift is shown on its own line. Headlines, rumours and pasted text never move a forecast, whatever they say.</li>' +
       '<li><b>Judge.</b> Combines the views into a probability that a stock beats the Nifty 50 over ' + E.HORIZON + ' trading days. Held between 40% and 60%.</li>' +
       '<li><b>Portfolio.</b> Sizes paper positions by confidence over volatility and clips them to hard limits. Then replays them over two years as a stress test.</li></ol>' +
       '<h3>Backtest: does the forecast work?</h3>' +
@@ -185,7 +221,8 @@
       '<li>Only price rules can be backtested here. The Value view and the headline checks use today\'s data, so they have no track record in this table.</li>' +
       '<li>Filings and earnings-call transcripts are not freely available through the sources used. Facts cite Yahoo Finance statistics and news links instead.</li>' +
       '<li>The Shield is a rule list. It will miss a well-written fake and can over-flag a real story. Held items say why they were held.</li>' +
-      '<li>Headlines come from a news search and are partly noisy. The desk keeps them to a few cited lines and never lets a headline move a forecast on its own.</li></ul>' +
+      '<li>Headlines come from a news search and are partly noisy. The desk keeps them to a few cited lines and never lets a headline move a forecast.</li>' +
+      '<li>The macro mappings are simple rules of thumb and are not backtested. The desk checks that the source link is on an official site, but it cannot open the page and confirm the number, so the number is only as good as the person who enters it.</li></ul>' +
       '<h3>Sources</h3><p>Prices, volumes and statistics: <a href="https://finance.yahoo.com/" rel="noopener" target="_blank">Yahoo Finance</a> through the yfinance library. Headlines: <a href="https://news.google.com/" rel="noopener" target="_blank">Google News</a> RSS. Terms of each provider apply.</p>';
   }
 
@@ -210,6 +247,8 @@
     else if (b.dataset.preset) { var p = PRESETS[+b.dataset.preset]; document.getElementById('shock-text').value = p.text; document.getElementById('shock-src').value = p.src; runShock(); }
     else if (b.id === 'shock-run') runShock();
     else if (b.id === 'feed-run') runFeed();
+    else if (b.id === 'mac-run') runMacro();
+    else if (b.id === 'mac-clear') { D._macro = []; recompute(); document.getElementById('mac-out').innerHTML = macroTable(); }
     else if (b.id === 'speak') {
       if (!window.speechSynthesis) return;
       window.speechSynthesis.cancel();
