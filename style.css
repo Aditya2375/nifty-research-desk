@@ -55,3 +55,5 @@ textarea{width:100%;min-height:130px;font:14px/1.5 "SFMono-Regular",Consolas,mon
 svg{display:block;max-width:100%;height:auto}
 .wrap.foot{border-top:1px solid var(--rule);padding-top:14px;padding-bottom:30px;font-size:13px;color:var(--mute)}
 .small{font-size:13.5px;color:var(--mute)}
+select{font:13px "SFMono-Regular",Consolas,monospace;padding:6px;border:1px solid var(--ink);background:#fff;color:var(--ink);margin:0 8px}
+hr{border:0;border-top:1px solid var(--rule);margin:14px 0}
