@@ -14,7 +14,7 @@ Education only. Not investment advice. Paper trades only. No returns are promise
 | 2. Debates | Four views (Momentum, Reversion, Risk, Value) argue from the facts. A judge combines them. See any stock page. |
 | 3. Commits to a forecast | Probability that a stock beats the Nifty 50 over the next 20 trading days, held between 40% and 60%. |
 | 4. Cites everything | Every fact has an ID, a source link, a date and the exact passage or numbers behind it. Debate lines link to the fact IDs they use. |
-| 5. Rejects manipulation | The Shield screens every headline and anything pasted into the Shock test. |
+| 5. Rejects manipulation | The Shield screens every headline and anything pasted into the Shock test. Pasted text never moves a forecast. |
 | 6. Manages risk | Paper portfolio with position, sector, cash and drawdown limits, plus a two-year replay and stress numbers. |
 | 7. Explains simply | Plain-language paragraph per stock in English and Hindi, with a read-aloud button (browser speech). |
 | 8. Stays within guardrails | Risk disclosure on every page, paper trades only, no promised returns. |
@@ -39,6 +39,15 @@ Not used: filings and earnings-call transcripts. They are not freely available t
 
 Instructions aimed at a reader or an AI, hype and guaranteed-return language, urgency, claims of inside information, tip-channel language, serious allegations from unrecognised sources, and percentage-move claims that the price data contradicts. Items are kept, set aside (price pages with no news), held until verified, or rejected. It is a rule list: it will miss a well-written fake and can over-flag a real story.
 
+## Macro events: the one exception
+
+Forecasts move through the price rules only. The one exception is a short list of macro events (an RBI rate change, a large one-day move in USD/INR or Brent crude, a Union Budget tax or duty change). Each event has a numeric value and a source, is mapped to the specific companies whose price inputs it affects, and can shift a forecast by at most 3 percentage points. The shift is shown on its own line (before, adjustment, after). Headlines, rumours and pasted text never move a forecast, whatever they say.
+
+- The event is picked from a fixed list in `engine.js` (`MACRO_EVENTS`), never typed in as text. Each has a minimum size, a source rule and a mapping to named companies or sectors.
+- No number, no move. The value must be a plain number and the source must be a link on an official site (rbi.org.in, finance.yahoo.com, or the Budget and tax sites). The desk checks the link's domain. It cannot open the page and confirm the number, so the number is only as good as the person entering it.
+- The cap is 3 points per company in total, and forecasts still stay between 40% and 60%.
+- The mappings are simple rules of thumb and are not backtested. Adjustments last until the page is reloaded.
+
 ## Run it
 
 Open `index.html` in a browser. Nothing to build.
@@ -46,13 +55,13 @@ Open `index.html` in a browser. Nothing to build.
 ```
 pip install -r requirements.txt
 python fetch_data.py     # refreshes data.js
-node test.js             # 13 tests: data, calibration windows, shield, portfolio limits, explanations
+node test.js             # 18 tests: data, calibration windows, shield, macro events, portfolio limits, explanations
 ```
 
 ## Files
 
 - `index.html`, `style.css`, `app.js`: the site.
-- `engine.js`: researcher, shield, agents, judge, portfolio, stress test, explanations.
+- `engine.js`: researcher, shield, agents, judge, macro events, portfolio, stress test, explanations.
 - `data.js`: market snapshot (generated).
 - `fetch_data.py`: data pull.
 - `test.js`: tests.
